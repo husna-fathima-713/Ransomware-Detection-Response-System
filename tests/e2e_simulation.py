@@ -1,4 +1,5 @@
 
+import secrets
 import time
 from pathlib import Path
 
@@ -16,7 +17,7 @@ FILE_SIZE = 4096
 
 
 def prepare_sandbox():
-    """Create a clean, dedicated simulation workspace."""
+    """Prepare a clean workspace containing harmless random test data."""
     SANDBOX.mkdir(parents=True, exist_ok=True)
 
     for path in SANDBOX.iterdir():
@@ -28,48 +29,33 @@ def prepare_sandbox():
         ):
             path.unlink()
 
-    print("[1] Creating harmless test files...")
+    print("[1] Creating harmless high-entropy test files...")
 
     files = []
 
     for index in range(FILE_COUNT):
         path = SANDBOX / f"{FILE_PREFIX}{index}.txt"
-
-        content = (
-            f"RDRS harmless simulation file {index}\n".encode()
-            * (FILE_SIZE // 40 + 1)
-        )[:FILE_SIZE]
-
-        path.write_bytes(content)
+        path.write_bytes(secrets.token_bytes(FILE_SIZE))
         files.append(path)
 
     return files
 
 
 def simulate_rapid_modifications(files):
-    """Generate repeated modifications to one monitored file."""
+    """Generate repeated high-entropy modifications to one test file."""
     print("[2] Simulating rapid file modifications...")
 
     target = files[0]
 
     for index in range(MODIFICATION_COUNT):
-        marker = f"RDRS benign modification {index:03d}\n".encode()
+        target.write_bytes(secrets.token_bytes(FILE_SIZE))
 
-        content = (
-            marker + b"X" * FILE_SIZE
-        )[:FILE_SIZE]
-
-        target.write_bytes(content)
-
-        print(
-            f"Modification {index + 1}/{MODIFICATION_COUNT}"
-        )
-
+        print(f"Modification {index + 1}/{MODIFICATION_COUNT}")
         time.sleep(EVENT_DELAY_SECONDS)
 
 
 def simulate_mass_renaming(files):
-    """Rename files to simulate suspicious extension changes."""
+    """Rename test files to simulate suspicious extension changes."""
     print("[3] Simulating mass file renaming...")
 
     for index, path in enumerate(files[:RENAME_COUNT]):
@@ -95,13 +81,15 @@ def main():
     print("=" * 40)
 
     files = prepare_sandbox()
-
     simulate_rapid_modifications(files)
-
     simulate_mass_renaming(files)
+
+    # Allow the filesystem observer to process the final events.
+    time.sleep(3)
 
     print("\n[4] Simulation completed.")
     print(f"Sandbox: {SANDBOX}")
+    print("High-entropy test data was generated.")
     print("Original files were not encrypted or deleted.")
     print("Renamed test files remain in the sandbox.")
 
