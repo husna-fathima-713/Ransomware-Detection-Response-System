@@ -81,9 +81,9 @@ def incidents(
 
 
 def _generate_report(generator_method, report_format: str) -> dict:
-    """Generate a report and return a controlled API error on failure."""
+    """Generate a report without exposing internal filesystem paths."""
     try:
-        report_path = generator_method()
+        generator_method()
     except Exception:
         logger.exception(
             "Failed to generate {} report",
@@ -97,7 +97,6 @@ def _generate_report(generator_method, report_format: str) -> dict:
     return {
         "status": "generated",
         "format": report_format,
-        "path": report_path,
     }
 
 
