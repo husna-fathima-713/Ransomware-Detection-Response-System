@@ -169,7 +169,6 @@ def test_json_report_endpoint(monkeypatch):
     assert response.json() == {
         "status": "generated",
         "format": "json",
-        "path": "reports/test_report.json",
     }
 
 
@@ -186,5 +185,4 @@ def test_csv_report_endpoint(monkeypatch):
     assert response.json() == {
         "status": "generated",
         "format": "csv",
-        "path": "reports/test_report.csv",
     }
