@@ -18,6 +18,26 @@ from app.detectors.threat_scorer import ThreatScorer
 logger = logging.getLogger(__name__)
 
 
+def _get_existing_affected_files(paths: list[str]) -> list[str]:
+    """Return unique existing regular files, excluding symbolic links."""
+    existing_files = []
+
+    for path in paths:
+        if not isinstance(path, str) or not path:
+            continue
+
+        try:
+            candidate = Path(path)
+
+            if candidate.is_file() and not candidate.is_symlink():
+                existing_files.append(path)
+
+        except (OSError, ValueError, TypeError):
+            continue
+
+    return list(dict.fromkeys(existing_files))
+
+
 class RDRSEventHandler(FileSystemEventHandler):
     """Handle file-system events and respond to suspicious activity."""
 
@@ -112,7 +132,7 @@ class RDRSEventHandler(FileSystemEventHandler):
 
         statistics = self.stats.calculate()
 
-        # Preserve event history while passing each affected path only once.
+        # Keep the complete event history for accurate detection.
         affected_files = list(
             dict.fromkeys(
                 recent_event.path
@@ -150,9 +170,7 @@ class RDRSEventHandler(FileSystemEventHandler):
             f"{statistics['extension_changes']}"
         )
 
-        process_statistics = detection[
-            "process_statistics"
-        ]
+        process_statistics = detection["process_statistics"]
 
         print(
             f"[PROCESS] highest_cpu="
@@ -164,16 +182,22 @@ class RDRSEventHandler(FileSystemEventHandler):
         if scored_detection["detected"]:
             score = scored_detection["score"]
             level = scored_detection["level"]
+
             triggered_rules = scored_detection[
                 "triggered_rules"
             ]
+
+            # Only pass existing files to the response engine.
+            response_files = _get_existing_affected_files(
+                affected_files
+            )
 
             quarantined_files = (
                 self.response_engine.handle_detection(
                     score=score,
                     level=level,
                     triggered_rules=triggered_rules,
-                    affected_files=affected_files,
+                    affected_files=response_files,
                 )
             )
 
