@@ -1,3 +1,4 @@
+
 import csv
 import json
 from datetime import datetime
@@ -11,6 +12,25 @@ from app.database.repository import (
 )
 
 
+FORMULA_PREFIXES = ("=", "+", "-", "@")
+
+
+def _spreadsheet_safe_value(value):
+    """Prevent untrusted text from being interpreted as a spreadsheet formula."""
+    if not isinstance(value, str):
+        return value
+
+    inspected = value.lstrip(" \t\r\n")
+
+    if (
+        inspected.startswith(FORMULA_PREFIXES)
+        or value.startswith(("\t", "\r", "\n"))
+    ):
+        return "'" + value
+
+    return value
+
+
 class ReportGenerator:
     """Generate JSON and CSV reports from RDRS data."""
 
@@ -18,11 +38,28 @@ class ReportGenerator:
         self,
         output_directory: str = "reports",
     ) -> None:
+        if not isinstance(output_directory, (str, Path)):
+            raise TypeError("output_directory must be a string or Path.")
+
+        if not str(output_directory).strip():
+            raise ValueError("output_directory cannot be empty.")
+
         self.output_directory = Path(output_directory)
         self.output_directory.mkdir(
             parents=True,
             exist_ok=True,
         )
+
+        if self.output_directory.is_symlink():
+            raise ValueError("Report output directory cannot be a symbolic link.")
+
+        if not self.output_directory.is_dir():
+            raise ValueError("Report output path must be a directory.")
+
+    @staticmethod
+    def _timestamp() -> str:
+        """Return a timestamp with microseconds to avoid filename collisions."""
+        return datetime.now().strftime("%Y%m%d_%H%M%S_%f")
 
     def collect_data(self) -> dict:
         """Collect recent RDRS data."""
@@ -38,40 +75,33 @@ class ReportGenerator:
         """Generate a JSON report."""
         data = self.collect_data()
 
-        timestamp = datetime.now().strftime(
-            "%Y%m%d_%H%M%S"
-        )
-
         output_path = (
             self.output_directory
-            / f"rdrs_report_{timestamp}.json"
+            / f"rdrs_report_{self._timestamp()}.json"
         )
 
         with output_path.open(
-            "w",
+            "x",
             encoding="utf-8",
         ) as file:
             json.dump(
                 data,
                 file,
                 indent=4,
+                ensure_ascii=False,
             )
 
         return str(output_path)
 
     def generate_csv(self) -> str:
-        """Generate a CSV report containing security events."""
+        """Generate a CSV report with spreadsheet-safe text fields."""
         events = get_recent_events(1000)
         alerts = get_recent_alerts(1000)
         incidents = get_recent_incidents(1000)
 
-        timestamp = datetime.now().strftime(
-            "%Y%m%d_%H%M%S"
-        )
-
         output_path = (
             self.output_directory
-            / f"rdrs_report_{timestamp}.csv"
+            / f"rdrs_report_{self._timestamp()}.csv"
         )
 
         rows = []
@@ -135,8 +165,16 @@ class ReportGenerator:
             "timestamp",
         ]
 
+        safe_rows = [
+            {
+                key: _spreadsheet_safe_value(value)
+                for key, value in row.items()
+            }
+            for row in rows
+        ]
+
         with output_path.open(
-            "w",
+            "x",
             encoding="utf-8",
             newline="",
         ) as file:
@@ -146,6 +184,6 @@ class ReportGenerator:
             )
 
             writer.writeheader()
-            writer.writerows(rows)
+            writer.writerows(safe_rows)
 
         return str(output_path)
