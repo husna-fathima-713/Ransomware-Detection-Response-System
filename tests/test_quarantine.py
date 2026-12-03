@@ -83,14 +83,13 @@ def test_quarantine_handles_copy_failure(tmp_path, monkeypatch):
 
     quarantine = tmp_path / "quarantine"
 
-    def failed_copy(source_path, destination_path):
-        with open(destination_path, "w") as file:
-            file.write("Incomplete copy")
+    def failed_copy(source_file, destination_file):
+        destination_file.write(b"Incomplete copy")
         raise OSError("Simulated copy failure")
 
     monkeypatch.setattr(
         quarantine_module.shutil,
-        "copy2",
+        "copyfileobj",
         failed_copy,
     )
 
@@ -115,19 +114,23 @@ def test_quarantine_continues_after_copy_failure(tmp_path, monkeypatch):
     successful_file.write_text("Second harmless file")
 
     quarantine = tmp_path / "quarantine"
-    original_copy2 = quarantine_module.shutil.copy2
+    original_copy = quarantine_module.shutil.copyfileobj
 
-    def selective_copy_failure(source_path, destination_path):
-        if source_path.name == "failed.txt":
-            with open(destination_path, "w") as file:
-                file.write("Incomplete copy")
+    call_count = 0
+
+    def selective_copy_failure(source_file, destination_file):
+        nonlocal call_count
+        call_count += 1
+
+        if call_count == 1:
+            destination_file.write(b"Incomplete copy")
             raise OSError("Simulated copy failure")
 
-        return original_copy2(source_path, destination_path)
+        return original_copy(source_file, destination_file)
 
     monkeypatch.setattr(
         quarantine_module.shutil,
-        "copy2",
+        "copyfileobj",
         selective_copy_failure,
     )
 
@@ -200,6 +203,23 @@ def test_quarantine_skips_source_already_in_quarantine(tmp_path):
     assert source.read_text() == "Existing evidence"
 
 
+def test_quarantine_skips_file_inside_nested_quarantine_directory(tmp_path):
+    quarantine = tmp_path / "quarantine"
+    nested = quarantine / "nested"
+    nested.mkdir(parents=True)
+
+    source = nested / "already_quarantined.txt"
+    source.write_text("Existing evidence")
+
+    manager = QuarantineManager(quarantine_path=str(quarantine))
+
+    result = manager.quarantine_file(str(source))
+
+    assert result is None
+    assert source.read_text() == "Existing evidence"
+    assert list(quarantine.rglob("already_quarantined.txt")) == [source]
+
+
 def test_quarantine_skips_symbolic_link(tmp_path):
     source = tmp_path / "original.txt"
     source.write_text("Original content")
@@ -220,6 +240,35 @@ def test_quarantine_skips_symbolic_link(tmp_path):
     assert result is None
     assert source.read_text() == "Original content"
     assert not (tmp_path / "quarantine").exists()
+
+
+def test_quarantine_detects_source_modification_during_copy(
+    tmp_path,
+    monkeypatch,
+):
+    source = tmp_path / "changing.txt"
+    source.write_text("Original content")
+
+    quarantine = tmp_path / "quarantine"
+    original_copy = quarantine_module.shutil.copyfileobj
+
+    def modify_during_copy(source_file, destination_file):
+        original_copy(source_file, destination_file)
+        source.write_text("Changed content during copy")
+
+    monkeypatch.setattr(
+        quarantine_module.shutil,
+        "copyfileobj",
+        modify_during_copy,
+    )
+
+    manager = QuarantineManager(quarantine_path=str(quarantine))
+
+    result = manager.quarantine_file(str(source))
+
+    assert result is None
+    assert source.read_text() == "Changed content during copy"
+    assert not (quarantine / "changing.txt").exists()
 
 
 def test_quarantine_preserves_original_when_simulation_disabled(tmp_path):
