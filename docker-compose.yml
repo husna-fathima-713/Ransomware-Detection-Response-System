@@ -3,11 +3,22 @@ services:
   rdrs:
     build: .
     container_name: rdrs
+
     ports:
       - "127.0.0.1:8000:8000"
+
     volumes:
-      - ./data/sandbox:/app/data/sandbox
-      - ./data/quarantine:/app/data/quarantine
+      - ./data:/app/data
       - ./logs:/app/logs
       - ./reports:/app/reports
+
     restart: unless-stopped
+    init: true
+
+    security_opt:
+      - no-new-privileges:true
+
+    cap_drop:
+      - ALL
+
+    pids_limit: 256
