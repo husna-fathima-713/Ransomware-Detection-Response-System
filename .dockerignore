@@ -1,13 +1,24 @@
 
 .venv/
+venv/
 __pycache__/
 .pytest_cache/
+.coverage
+htmlcov/
+
 .git/
 .gitignore
+
 *.py[cod]
 *.db
+*.db-journal
 *.sqlite
 *.sqlite3
-logs/*
-reports/*
-data/quarantine/*
+
+.env
+.env.*
+
+tests/
+data/
+logs/
+reports/
